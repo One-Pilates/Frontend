@@ -1,144 +1,26 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { FiActivity, FiUserX, FiUserCheck, FiUsers } from 'react-icons/fi';
+import { useState } from 'react';
 import { useAuth } from '../../../hooks/useAuth';
-import api from '../../../services/api';
-import './style.scss';
-import KPICard from './components/KPICard';
-import FrequenciaChart from './components/FrequenciaChart';
-import PieChart from './components/PieChart';
-import Filter from './components/Filter';
-import NoDataAlert from './components/NoDataAlert';
+import { dashboardApi } from '../../../services/dashboard';
+import { mapearProfessor } from '../../../utils/dashboard';
+import { useDashboard } from '../../../components/dashboard/useDashboard';
+import PainelDashboard from '../../../components/dashboard/PainelDashboard';
+import PainelEvidencias from '../../../components/dashboard/PainelEvidencias';
+import Filter from '../../Secretary/Dashboard/components/Filter';
+import '../../Secretary/Dashboard/style.scss';
 
+const ABAS = { MEU: 'meu', EVIDENCIAS: 'evidencias' };
+
+/** Dashboard do professor: só o próprio dashboard e a base de evidências. */
 const Dashboard = () => {
-  const [selectedPeriod, setSelectedPeriod] = useState(30);
-  const [kpis, setKpis] = useState([
-    {
-      title: 'Sessões Realizadas',
-      value: '0',
-      subtitle: '',
-      iconBgColor: '#d8b4fe',
-      icon: <FiActivity size={24} color="#fff" />,
-    },
-    {
-      title: 'Alunos Atendidos',
-      value: '0',
-      subtitle: '',
-      iconBgColor: '#fdba74',
-      icon: <FiUserX size={24} color="#fff" />,
-    },
-    {
-      title: 'Dia com Maior Atendimento',
-      value: '',
-      subtitle: '',
-      iconBgColor: '#93c5fd',
-      icon: <FiUserCheck size={24} color="#fff" />,
-    },
-    {
-      title: 'Especialidade Mais Requisitada',
-      value: '',
-      subtitle: '',
-      iconBgColor: '#fef08a',
-      icon: <FiUsers size={24} color="#fff" />,
-    },
-  ]);
+  const { user } = useAuth() ?? {};
+  const [periodo, setPeriodo] = useState(30);
+  const [aba, setAba] = useState(ABAS.MEU);
 
-  const [pie, setPie] = useState([]);
-  const [frequencia, setFrequencia] = useState([]);
-  const [hasData, setHasData] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [totalAulas, setTotalAulas] = useState(0);
-  const [top3, setTop3] = useState([]);
-
-  const { user } = useAuth();
-
-  useEffect(() => {
-    if (!user || !user.id) return;
-
-    const fetchDashboardData = async () => {
-      setLoading(true);
-      try {
-        const dias = selectedPeriod || 30;
-        const response = await api.get(`api/professores/${user.id}/${dias}`);
-        const data = response.data;
-
-        if (data.kpisProfessorDTO) {
-          const kpisData = data.kpisProfessorDTO;
-          const newKpis = [
-            {
-              title: 'Sessões Realizadas',
-              value: kpisData.qtdTotalSessoesRealizadas || '0',
-              subtitle: '',
-              iconBgColor: '#d8b4fe',
-              icon: <FiActivity size={24} color="#fff" />,
-            },
-            {
-              title: 'Alunos Atendidos',
-              value: kpisData.qtdAlunosAtendidos || '0',
-              subtitle: '',
-              iconBgColor: '#fdba74',
-              icon: <FiUserX size={24} color="#fff" />,
-            },
-            {
-              title: 'Dia com Maior Atendimento',
-              value: kpisData.diaSemanaComMaiorAtendimento || '-',
-              subtitle: '',
-              iconBgColor: '#93c5fd',
-              icon: <FiUserCheck size={24} color="#fff" />,
-            },
-            {
-              title: 'Especialidade Mais Requisitada',
-              value: kpisData.especialidadeMaisRequisitada || '-',
-              subtitle: '',
-              iconBgColor: '#fef08a',
-              icon: <FiUsers size={24} color="#fff" />,
-            },
-          ];
-          setKpis(newKpis);
-        }
-
-        const grafico1 = data.agendamentosPorDiasDTO || [];
-        setFrequencia(grafico1);
-
-        const grafico2 = data.aulasPorEspecialidadesDTO || [];
-        const pieData = grafico2.map((item) => ({
-          name: item.especialidade,
-          y: item.percentualAulas || 0,
-        }));
-        setPie(pieData);
-
-        const hasAnyData = grafico1.length > 0 || grafico2.length > 0;
-        setHasData(hasAnyData);
-
-        const total = grafico2.reduce((sum, item) => sum + (item.percentualAulas || 0), 0);
-        setTotalAulas(total);
-
-        const top = [...grafico2]
-          .sort((a, b) => (b.percentualAulas || 0) - (a.percentualAulas || 0))
-          .slice(0, 3)
-          .map((item) => ({
-            especialidade: item.especialidade,
-            percentual: item.percentualAulas,
-            totalEstimado: Math.round(((item.percentualAulas || 0) * total) / 100),
-          }));
-        setTop3(top);
-      } catch (error) {
-        console.error('Erro ao buscar dados do professor:', error);
-        setPie([]);
-        setFrequencia([]);
-        setTotalAulas(0);
-        setTop3([]);
-        setHasData(false);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
-  }, [user?.id, selectedPeriod]);
-
-  const handleFilterChange = useCallback((newPeriod) => {
-    setSelectedPeriod(newPeriod);
-  }, []);
+  const { painel, carregando, erro } = useDashboard(
+    user?.id && aba === ABAS.MEU ? () => dashboardApi.professor(user.id, periodo) : null,
+    mapearProfessor,
+    [user?.id, periodo, aba],
+  );
 
   return (
     <div className="overview-teacher px-3 sm:px-4 md:px-6 lg:px-8 py-2">
@@ -146,25 +28,35 @@ const Dashboard = () => {
         <h1 className="text-xl sm:text-2xl font-bold" style={{ color: 'var(--text-escuro)' }}>
           Visão Geral
         </h1>
-        <Filter value={selectedPeriod} onChange={handleFilterChange} />
+        {aba === ABAS.MEU && <Filter value={periodo} onChange={setPeriodo} />}
       </div>
 
-      {!hasData && !loading && <NoDataAlert selectedPeriod={selectedPeriod} />}
-
-      <div className="kpi-grid">
-        {kpis.map((kpi, idx) => (
-          <KPICard key={idx} {...kpi} />
-        ))}
+      <div className="dashboard-visoes" role="tablist" aria-label="Visão do dashboard">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === ABAS.MEU}
+          className={aba === ABAS.MEU ? 'ativo' : ''}
+          onClick={() => setAba(ABAS.MEU)}
+        >
+          Meu dashboard
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={aba === ABAS.EVIDENCIAS}
+          className={aba === ABAS.EVIDENCIAS ? 'ativo' : ''}
+          onClick={() => setAba(ABAS.EVIDENCIAS)}
+        >
+          Base de evidências
+        </button>
       </div>
 
-      <div className="charts-grid">
-        <FrequenciaChart
-          title="Frequência por Dia da Semana"
-          data={frequencia}
-          period={selectedPeriod}
-        />
-        <PieChart title="TOP 3 Aulas mais Realizadas" data={pie} />
-      </div>
+      {aba === ABAS.EVIDENCIAS ? (
+        <PainelEvidencias />
+      ) : (
+        <PainelDashboard painel={painel} periodo={periodo} carregando={carregando} erro={erro} />
+      )}
     </div>
   );
 };

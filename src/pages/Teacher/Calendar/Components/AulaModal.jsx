@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { FiX, FiEdit2, FiEye, FiEyeOff, FiSave } from 'react-icons/fi';
 import AlunoItem from './AlunoItem';
 import api from '../../../../services/api';
-import { solicitarRecomendacaoIA } from '../../../../services/ia';
 import { toast } from 'sonner';
 import '../Styles/Modal.scss';
 import OneIAModal from '../../../Secretary/Calendar/Components/OneIAModal';
@@ -13,14 +12,11 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
   const [observacoesExpandidas, setObservacoesExpandidas] = useState({});
   const [observacoesAlunos, setObservacoesAlunos] = useState({});
   const [editFields, setEditFields] = useState({});
-  const [iaRecomendacoes, setiaRecomendacoes] = useState({});
-  const [iaCarregando, setiaCarregando] = useState({});
   const [oneIAModal, setOneIAModal] = useState({
     open: false,
     alunoId: null,
     nomeAluno: '',
     observacao: '',
-    recomendacao: '',
   });
 
   useEffect(() => {
@@ -75,49 +71,8 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
     }
   };
 
-  const handlePedirRecomendacaoIA = async (alunoId, nomeAluno, observacao, especialidade) => {
-    if (!observacao || !observacao.trim()) return;
-
-    setiaCarregando((prev) => ({ ...prev, [alunoId]: true }));
-    setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: null }));
-
-    try {
-      const recomendacao = await solicitarRecomendacaoIA({
-        nomeAluno,
-        observacao,
-        especialidade,
-      });
-
-      const texto = recomendacao || 'Não foi possível gerar uma recomendação.';
-      setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: texto }));
-
-      // Abre o modal OneIA com a recomendação inicial
-      setOneIAModal({
-        open: true,
-        alunoId,
-        nomeAluno,
-        observacao,
-        recomendacao: texto,
-      });
-    } catch (err) {
-      console.error('Erro IA (Backend):', err);
-      // FALLBACK PARA TESTE: Se o backend falhar,
-      // vamos simular uma resposta para o usuário ver o modal funcionando
-      const simulationText = `### Recomendação Simulada (Backend offline)\nComo o serviço de IA não respondeu, aqui está uma sugestão genérica para ${nomeAluno}:\n1. Foque em exercícios de mobilidade articular.\n2. Evite sobrecarga na região mencionada: "${observacao}".\n3. Monitore a respiração durante os movimentos de ${especialidade}.`;
-
-      toast.info('Simulando recomendação (Backend não respondeu)');
-
-      setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: simulationText }));
-      setOneIAModal({
-        open: true,
-        alunoId,
-        nomeAluno,
-        observacao,
-        recomendacao: simulationText,
-      });
-    } finally {
-      setiaCarregando((prev) => ({ ...prev, [alunoId]: false }));
-    }
+  const handlePedirRecomendacaoIA = (alunoId, nomeAluno, observacao) => {
+    setOneIAModal({ open: true, alunoId, nomeAluno, observacao });
   };
 
   return (
@@ -289,7 +244,7 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
                                   {observacaoAtual && observacaoAtual.trim() !== '' && (
                                     <button
                                       className="btn-oneia-obs"
-                                      title="Receber recomendação da IA"
+                                      title="Pesquisar evidências"
                                       onClick={() =>
                                         handlePedirRecomendacaoIA(
                                           aluno.id,
@@ -298,7 +253,7 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
                                           agendamento.especialidade,
                                         )
                                       }
-                                      disabled={iaCarregando[aluno.id]}
+                                      
                                       style={{ background: 'transparent', border: 'none', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', fontSize: '1.2rem' }}
                                     >
                                       ✨
@@ -321,40 +276,6 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
                             )}
                           </div>
 
-                          {/* Indicador de carregamento IA */}
-                          {iaCarregando[aluno.id] && (
-                            <div style={{ marginTop: '10px' }}>
-                              <div
-                                style={{
-                                  height: '8px',
-                                  background: '#f0f0f0',
-                                  borderRadius: '4px',
-                                  marginBottom: '6px',
-                                  width: '100%',
-                                  animation: 'pulse 1.5s infinite ease-in-out',
-                                }}
-                              ></div>
-                              <div
-                                style={{
-                                  height: '8px',
-                                  background: '#f0f0f0',
-                                  borderRadius: '4px',
-                                  marginBottom: '6px',
-                                  width: '80%',
-                                  animation: 'pulse 1.5s infinite ease-in-out',
-                                }}
-                              ></div>
-                              <div
-                                style={{
-                                  height: '8px',
-                                  background: '#f0f0f0',
-                                  borderRadius: '4px',
-                                  width: '90%',
-                                  animation: 'pulse 1.5s infinite ease-in-out',
-                                }}
-                              ></div>
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
@@ -376,7 +297,7 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose }) => {
         nomeAluno={oneIAModal.nomeAluno}
         observacao={oneIAModal.observacao}
         especialidade={agendamento.especialidade}
-        recomendacaoInicial={oneIAModal.recomendacao}
+        alunoId={oneIAModal.alunoId}
         onBack={() => setOneIAModal((s) => ({ ...s, open: false }))}
         onClose={() => {
           setOneIAModal((s) => ({ ...s, open: false }));

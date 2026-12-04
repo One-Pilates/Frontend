@@ -235,3 +235,89 @@
     }
   }
 }
+
+// ═══════════ Visões por perfil (NF-03) ═══════════
+.overview-teacher {
+  .dashboard-visoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+
+    button {
+      padding: 0.45rem 1rem;
+      border-radius: 999px;
+      border: 1px solid $cor-borda;
+      background: transparent;
+      color: var(--text-escuro, #{$text-escuro});
+      font-size: 0.875rem;
+      cursor: pointer;
+
+      &.ativo {
+        background: $laranja-principal;
+        border-color: $laranja-principal;
+        color: $branco;
+      }
+    }
+  }
+
+  .dashboard-filtro-usuario {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+
+    select {
+      min-width: 240px;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid $borda-input;
+      background: transparent;
+      color: inherit;
+    }
+  }
+
+  .dashboard-banner {
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    border-radius: 8px;
+    background: rgba(247, 116, 51, 0.1);
+    color: $laranja-principal;
+    font-size: 0.875rem;
+  }
+
+  .dashboard-dica,
+  .dashboard-carregando {
+    color: $texto-secundario;
+    font-size: 0.875rem;
+  }
+
+  .dashboard-erro {
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    background: rgba(211, 47, 47, 0.08);
+    color: #c62828;
+  }
+
+  .painel-evidencias {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 3rem 1rem;
+    text-align: center;
+    color: $texto-secundario;
+    border: 1px dashed $cor-borda;
+    border-radius: 12px;
+
+    h2 {
+      margin: 0;
+      font-size: 1.125rem;
+      color: var(--text-escuro, #{$text-escuro});
+    }
+    p {
+      max-width: 480px;
+      margin: 0;
+    }
+  }
+}

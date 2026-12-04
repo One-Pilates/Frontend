@@ -3,6 +3,8 @@ import { useParams, useLocation } from 'react-router-dom';
 import api from '../../../services/api';
 import userIconImg from '/user-icon.png';
 import Back from '../../../components/Back';
+import SaudeAluno from '../../../components/saude/SaudeAluno';
+import { useAuth } from '../../../hooks/useAuth';
 import {
   FiUser,
   FiMail,
@@ -22,6 +24,7 @@ export default function ProfileView() {
   const location = useLocation();
   const [dadosUser, setDadosUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { user } = useAuth() ?? {};
 
   const tipo = location.pathname.includes('/perfilView/professor')
     ? 'professor'
@@ -344,6 +347,8 @@ export default function ProfileView() {
             className="w-full p-4 bg-(--bg-claro) border-2 border-transparent rounded-xl text-(--text-escuro) outline-none cursor-default resize-none"
           />
         </div>
+
+        {tipo === 'aluno' && id && <SaudeAluno alunoId={id} role={user?.role} />}
 
         {/* Especialidades - apenas professor */}
         {tipo === 'professor' && dadosUser?.especialidades?.length > 0 && (

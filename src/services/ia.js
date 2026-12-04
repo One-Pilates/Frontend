@@ -1,33 +1,30 @@
 import api, { normalizeToken } from './api';
 
-const INTERVALO_MS = 2000;
-const LIMITE_MS = 120000;
-
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Envia o pedido para a fila de IA (POST) e acompanha a tarefa (GET) até terminar.
- * Retorna o texto da resposta. Lança erro se a tarefa falhar ou passar do tempo limite.
+ * Pesquisa na base de evidências (POST /api/ia/evidencias): até 5 estudos da PubMed sobre o
+ * diagnóstico do aluno ou um tema, com resumo e sugestões de exercícios da IA.
+ * `pedido`: { alunoId?, tema?, complemento?, grupos?, especialidadeId?, limite? }.
+ * Lança Error com mensagem amigável (usa a mensagem do backend quando houver).
  */
-export async function solicitarRecomendacaoIA(
-  dados,
-  { cliente = api, intervaloMs = INTERVALO_MS, limiteMs = LIMITE_MS } = {},
-) {
-  const { data: tarefa } = await cliente.post('/api/ia/analises', dados);
-  const idTarefa = tarefa?.idTarefa;
-  if (!idTarefa) throw new Error('O serviço de IA não retornou o identificador da tarefa.');
-
-  const inicio = Date.now();
-  while (Date.now() - inicio < limiteMs) {
-    await esperar(intervaloMs);
-    const { data: andamento } = await cliente.get(`/api/ia/analises/${idTarefa}`);
-
-    if (andamento?.status === 'CONCLUIDA') return andamento.resultado;
-    if (andamento?.status === 'FALHA') {
-      throw new Error(andamento.erro || 'A IA não conseguiu concluir a análise.');
-    }
+export async function pesquisarEvidencias(pedido, { cliente = api } = {}) {
+  try {
+    const { data } = await cliente.post('/api/ia/evidencias', pedido, { timeout: 60000 });
+    return data;
+  } catch (err) {
+    const status = err?.response?.status;
+    const erro = new Error(
+      status === 403
+        ? 'Você não tem acesso aos dados de saúde deste aluno.'
+        : extrairMensagemErro(err?.response?.data) ||
+            (err?.response
+              ? 'Não foi possível pesquisar a base de evidências.'
+              : 'Não foi possível falar com o servidor.'),
+    );
+    erro.status = status;
+    throw erro;
   }
-  throw new Error('A IA demorou mais que o esperado para responder.');
 }
 
 function extrairMensagemErro(data) {

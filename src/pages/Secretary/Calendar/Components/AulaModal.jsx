@@ -17,14 +17,17 @@ import {
 import { FaWheelchair } from 'react-icons/fa';
 import api from '../../../../services/api';
 import AvisoPacote from '../../../../components/AvisoPacote';
-import { solicitarRecomendacaoIA } from '../../../../services/ia';
 import Swal from 'sweetalert2';
 import { toast } from 'sonner';
 import { getColorForEspecialidade } from '../../../../utils/utils';
 import '../styles/Modal.scss';
 import OneIAModal from './OneIAModal';
+import { useAuth } from '../../../../hooks/useAuth';
 
 const AgendamentoModal = ({ isOpen, agendamento, onClose, onDelete }) => {
+  const { user } = useAuth() ?? {};
+  // Só o administrador pesquisa evidências aqui; a secretaria não acessa dados clínicos pela IA.
+  const podePesquisarEvidencias = user?.role === 'ADMINISTRADOR';
   const [activeTab, setActiveTab] = useState('informacoes');
   const [filtroAluno, setFiltroAluno] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -90,14 +93,11 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose, onDelete }) => {
 
   const [observacoesExpandidas, setObservacoesExpandidas] = useState({});
   const [observacoesAlunos, setObservacoesAlunos] = useState({});
-  const [iaRecomendacoes, setiaRecomendacoes] = useState({});
-  const [iaCarregando, setiaCarregando] = useState({});
   const [oneIAModal, setOneIAModal] = useState({
     open: false,
     alunoId: null,
     nomeAluno: '',
     observacao: '',
-    recomendacao: '',
   });
 
   const extrairLista = (payload) => {
@@ -252,53 +252,8 @@ const AgendamentoModal = ({ isOpen, agendamento, onClose, onDelete }) => {
     }
   };
 
-  const handlePedirRecomendacaoIA = async (alunoId, nomeAluno, observacao, especialidade) => {
-    if (!observacao || !observacao.trim()) return;
-
-    setiaCarregando((prev) => ({ ...prev, [alunoId]: true }));
-    setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: null }));
-
-    try {
-      const recomendacao = await solicitarRecomendacaoIA({
-        nomeAluno,
-        observacao,
-        especialidade,
-      });
-
-      const texto = recomendacao || 'Não foi possível gerar uma recomendação.';
-      setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: texto }));
-
-      // Abre o modal OneIA com a recomendação inicial
-      setOneIAModal({
-        open: true,
-        alunoId,
-        nomeAluno,
-        observacao,
-        recomendacao: texto,
-      });
-    } catch (err) {
-      console.error('Erro IA (Backend):', err);
-      // FALLBACK PARA TESTE: Se o backend falhar,
-      // vamos simular uma resposta para o usuário ver o modal funcionando
-      const simulationText = `### Recomendação Simulada (Backend offline)
-Como o serviço de IA não respondeu, aqui está uma sugestão genérica para ${nomeAluno}:
-1. Foque em exercícios de mobilidade articular.
-2. Evite sobrecarga na região mencionada: "${observacao}".
-3. Monitore a respiração durante os movimentos de ${especialidade}.`;
-
-      toast.info('Simulando recomendação (Backend não respondeu)');
-
-      setiaRecomendacoes((prev) => ({ ...prev, [alunoId]: simulationText }));
-      setOneIAModal({
-        open: true,
-        alunoId,
-        nomeAluno,
-        observacao,
-        recomendacao: simulationText,
-      });
-    } finally {
-      setiaCarregando((prev) => ({ ...prev, [alunoId]: false }));
-    }
+  const handlePedirRecomendacaoIA = (alunoId, nomeAluno, observacao) => {
+    setOneIAModal({ open: true, alunoId, nomeAluno, observacao });
   };
 
   const handleRemoverAluno = (alunoId) => {
@@ -806,10 +761,10 @@ Como o serviço de IA não respondeu, aqui está uma sugestão genérica para ${
                                 {labelObs || 'Sem observações.'}
                               </p>
                               <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                                {labelObs && (
+                                {labelObs && podePesquisarEvidencias && (
                                   <button
                                     className="btn-oneia-obs"
-                                    title="Receber recomendação da IA"
+                                    title="Pesquisar evidências"
                                     onClick={() =>
                                       handlePedirRecomendacaoIA(
                                         aluno.id,
@@ -818,7 +773,7 @@ Como o serviço de IA não respondeu, aqui está uma sugestão genérica para ${
                                         agendamento.especialidade,
                                       )
                                     }
-                                    disabled={iaCarregando[aluno.id]}
+                                    
                                   >
                                     ✨
                                   </button>
@@ -839,14 +794,6 @@ Como o serviço de IA não respondeu, aqui está uma sugestão genérica para ${
                             </div>
                           )}
 
-                          {/* Indicador de carregamento IA */}
-                          {iaCarregando[aluno.id] && (
-                            <div className="oneia-loading-panel">
-                              <div className="oneia-shimmer" />
-                              <div className="oneia-shimmer" style={{ width: '80%' }} />
-                              <div className="oneia-shimmer" style={{ width: '90%' }} />
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
@@ -889,7 +836,7 @@ Como o serviço de IA não respondeu, aqui está uma sugestão genérica para ${
         nomeAluno={oneIAModal.nomeAluno}
         observacao={oneIAModal.observacao}
         especialidade={agendamento.especialidade}
-        recomendacaoInicial={oneIAModal.recomendacao}
+        alunoId={oneIAModal.alunoId}
         onBack={() => setOneIAModal((s) => ({ ...s, open: false }))}
         onClose={() => {
           setOneIAModal((s) => ({ ...s, open: false }));

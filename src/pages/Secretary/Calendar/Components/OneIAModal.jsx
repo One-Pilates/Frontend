@@ -1,239 +1,259 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { FiArrowLeft, FiSend, FiX } from 'react-icons/fi';
-import { solicitarRecomendacaoIA } from '../../../../services/ia';
+import React, { useCallback, useEffect, useState } from 'react';
+import { FiArrowLeft, FiBookmark, FiExternalLink, FiSearch, FiX } from 'react-icons/fi';
+import { toast } from 'sonner';
+import { pesquisarEvidencias } from '../../../../services/ia';
+import { saudeApi } from '../../../../services/saude';
+import { mensagemDeErro } from '../../../../services/aluno';
 import '../styles/OneIAModal.scss';
 
-/* ─────────────────────────────────────────
-   Hook: efeito de digitação (typewriter)
-───────────────────────────────────────── */
-function useTypewriter(text, speed = 18, enabled = true) {
-  const [displayed, setDisplayed] = useState('');
-  const [done, setDone] = useState(false);
+const MAX_REFINAMENTOS = 3;
 
-  useEffect(() => {
-    if (!enabled || !text) {
-      setDisplayed(text || '');
-      setDone(true);
-      return;
-    }
-    setDisplayed('');
-    setDone(false);
-    let i = 0;
-    const interval = setInterval(() => {
-      i++;
-      setDisplayed(text.slice(0, i));
-      if (i >= text.length) {
-        clearInterval(interval);
-        setDone(true);
-      }
-    }, speed);
-    return () => clearInterval(interval);
-  }, [text, speed, enabled]);
+const MENSAGEM_POR_STATUS = {
+  SEM_RESULTADOS: 'info',
+  SEM_TERMO_CLINICO: 'info',
+  URGENCIA: 'alerta',
+};
 
-  return { displayed, done };
-}
-
-/* ─────────────────────────────────────────
-   Bolha da IA com typewriter
-───────────────────────────────────────── */
-function IaBubble({ text, animate }) {
-  const { displayed } = useTypewriter(text, 16, animate);
-
+/** Card de um estudo devolvido pela base de evidências. */
+export function EstudoCard({ estudo, onSalvar, salvo, salvando }) {
+  const titulo = estudo.tituloArtigo || estudo.tituloEstudo;
   return (
-    <div className="oneia-chat-bubble ia">
-      <div className="oneia-chat-avatar ia-avatar">✨</div>
-      <div className="oneia-chat-text">
-        {displayed}
-        {animate && displayed.length < text.length && <span className="oneia-cursor">|</span>}
+    <li className="evidencia-card">
+      <div className="evidencia-card-topo">
+        <span className="evidencia-numero">{estudo.indice}</span>
+        <div className="evidencia-titulo">
+          <strong>{titulo}</strong>
+          <span className="evidencia-meta">
+            {estudo.tipoReferencia}
+            {estudo.ano ? ` · ${estudo.ano}` : ''}
+          </span>
+        </div>
       </div>
-    </div>
-  );
-}
-
-/* ─────────────────────────────────────────
-   Bolha do usuário
-───────────────────────────────────────── */
-function UserBubble({ text }) {
-  return (
-    <div className="oneia-chat-bubble user">
-      <div className="oneia-chat-text">{text}</div>
-      <div className="oneia-chat-avatar user-avatar">👤</div>
-    </div>
-  );
-}
-
-/* ─────────────────────────────────────────
-   Shimmer de carregamento
-───────────────────────────────────────── */
-function IaTypingIndicator() {
-  return (
-    <div className="oneia-chat-bubble ia">
-      <div className="oneia-chat-avatar ia-avatar">✨</div>
-      <div className="oneia-typing-dots">
-        <span />
-        <span />
-        <span />
+      {estudo.resumo && <p className="evidencia-resumo">{estudo.resumo}</p>}
+      <div className="evidencia-acoes">
+        <a href={estudo.link} target="_blank" rel="noopener noreferrer">
+          <FiExternalLink size={14} /> Abrir estudo
+        </a>
+        {onSalvar && (
+          <button type="button" onClick={() => onSalvar(estudo)} disabled={salvo || salvando}>
+            <FiBookmark size={14} /> {salvo ? 'Salvo no perfil' : 'Salvar no perfil'}
+          </button>
+        )}
       </div>
-    </div>
+    </li>
   );
 }
 
-/* ─────────────────────────────────────────
-   Modal Principal OneIA
-───────────────────────────────────────── */
-const MAX_RESPOSTAS = 3;
+/** Sugestão de exercício, marcada como apoiada em estudo ou como sugestão geral da IA. */
+export function SugestaoCard({ sugestao }) {
+  const apoiada = sugestao.estudoApoio !== null && sugestao.estudoApoio !== undefined;
+  return (
+    <li className="sugestao-card">
+      <div className="sugestao-topo">
+        <strong>{sugestao.nome}</strong>
+        <span className={`sugestao-selo ${apoiada ? 'apoiada' : 'geral'}`}>
+          {apoiada ? `Apoiado no estudo ${sugestao.estudoApoio}` : 'Sugestão da IA'}
+        </span>
+      </div>
+      {sugestao.descricao && <p>{sugestao.descricao}</p>}
+      {sugestao.cuidados && (
+        <p className="sugestao-cuidados">
+          <em>Cuidados:</em> {sugestao.cuidados}
+        </p>
+      )}
+    </li>
+  );
+}
 
-const OneIAModal = ({
-  isOpen,
-  onClose,
-  onBack,
-  nomeAluno,
-  observacao,
-  especialidade,
-  recomendacaoInicial,
-}) => {
-  const [mensagens, setMensagens] = useState([]);
-  const [inputValue, setInputValue] = useState('');
+/**
+ * Painel "Pesquisar evidências": busca até 5 estudos da PubMed sobre o diagnóstico do aluno
+ * (mais a observação da aula) e mostra o resumo e as sugestões de exercícios da IA.
+ */
+const OneIAModal = ({ isOpen, onClose, onBack, alunoId, nomeAluno, observacao }) => {
+  const [resultado, setResultado] = useState(null);
+  const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(false);
-  const [respostasUsuario, setRespostasUsuario] = useState(0);
-  const bottomRef = useRef(null);
-  const inputRef = useRef(null);
+  const [complemento, setComplemento] = useState('');
+  const [refinamentos, setRefinamentos] = useState(0);
+  const [salvos, setSalvos] = useState({});
+  const [salvando, setSalvando] = useState(null);
 
-  /* Popula a primeira mensagem da IA ao abrir */
+  const pesquisar = useCallback(
+    async (textoComplemento) => {
+      setCarregando(true);
+      setErro('');
+      try {
+        const dados = await pesquisarEvidencias({
+          alunoId: alunoId ?? null,
+          tema: observacao || null,
+          complemento: textoComplemento || null,
+          limite: 5,
+        });
+        setResultado(dados);
+      } catch (e) {
+        setResultado(null);
+        setErro(e.message);
+      } finally {
+        setCarregando(false);
+      }
+    },
+    [alunoId, observacao],
+  );
+
   useEffect(() => {
-    if (isOpen && recomendacaoInicial) {
-      setMensagens([{ role: 'ia', text: recomendacaoInicial, animate: true }]);
-      setRespostasUsuario(0);
-      setInputValue('');
+    if (isOpen) {
+      setResultado(null);
+      setComplemento('');
+      setRefinamentos(0);
+      setSalvos({});
+      pesquisar(null);
     }
-  }, [isOpen, recomendacaoInicial]);
-
-  /* Scroll automático para o final */
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [mensagens, carregando]);
+  }, [isOpen, pesquisar]);
 
   if (!isOpen) return null;
 
-  const podeResponder = respostasUsuario < MAX_RESPOSTAS && !carregando;
+  const refinar = () => {
+    const texto = complemento.trim();
+    if (!texto || refinamentos >= MAX_REFINAMENTOS || carregando) return;
+    setRefinamentos((n) => n + 1);
+    pesquisar(texto);
+  };
 
-  const handleEnviar = async () => {
-    const texto = inputValue.trim();
-    if (!texto || !podeResponder) return;
-
-    const novasMensagens = [...mensagens, { role: 'usuario', text: texto }];
-    setMensagens(novasMensagens);
-    setInputValue('');
-    setRespostasUsuario((n) => n + 1);
-    setCarregando(true);
-
+  const salvar = async (estudo) => {
+    if (!alunoId) return;
+    setSalvando(estudo.link);
     try {
-      /* Monta o histórico para o backend */
-      const historico = novasMensagens.map((m) => ({
-        role: m.role === 'ia' ? 'assistant' : 'user',
-        content: m.text,
-      }));
-
-      const recomendacao = await solicitarRecomendacaoIA({
-        nomeAluno,
-        observacao,
-        especialidade,
-        historico,
-        mensagemUsuario: texto,
-      });
-
-      const resposta = recomendacao || 'Não consegui gerar uma resposta. Tente novamente.';
-
-      setMensagens((prev) => [...prev, { role: 'ia', text: resposta, animate: true }]);
-    } catch (err) {
-      console.error('Erro IA Chat (Backend):', err);
-
-      // Simulação de resposta no chat
-      const simulationReply = `Entendi seu ponto sobre "${texto}". Para o aluno ${nomeAluno}, recomendo ajustar a intensidade e focar na progressão gradual. (Nota: Esta é uma resposta simulada pois o backend está offline).`;
-
-      setMensagens((prev) => [...prev, { role: 'ia', text: simulationReply, animate: true }]);
+      await saudeApi.salvarEvidencia(alunoId, estudo);
+      setSalvos((s) => ({ ...s, [estudo.link]: true }));
+      toast.success('Estudo salvo no perfil do aluno.');
+    } catch (e) {
+      if (e?.response?.status === 400) setSalvos((s) => ({ ...s, [estudo.link]: true }));
+      toast.error(mensagemDeErro(e, 'Não foi possível salvar o estudo.'));
     } finally {
-      setCarregando(false);
+      setSalvando(null);
     }
   };
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleEnviar();
-    }
-  };
-
-  const restantes = MAX_RESPOSTAS - respostasUsuario;
+  const tipoMensagem = resultado ? MENSAGEM_POR_STATUS[resultado.status] : null;
 
   return (
     <div className="oneia-modal-overlay" onClick={onBack}>
-      <div className="oneia-modal-content" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
+      <div
+        className="oneia-modal-content"
+        role="dialog"
+        aria-label="Pesquisar evidências"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="oneia-modal-header">
           <button className="oneia-back-btn" onClick={onBack} title="Voltar para a aula">
             <FiArrowLeft size={18} />
           </button>
-
           <div className="oneia-header-info">
-            <span className="oneia-header-badge">✨ OneIA</span>
+            <span className="oneia-header-badge">✨ Pesquisar evidências</span>
             <span className="oneia-header-subtitle">
-              Recomendações para <strong>{nomeAluno}</strong>
+              Estudos para <strong>{nomeAluno}</strong>
             </span>
           </div>
-
           <button className="oneia-close-top-btn" onClick={onClose} title="Fechar">
             <FiX size={18} />
           </button>
         </div>
 
-        {/* Chat Body */}
-        <div className="oneia-chat-body">
-          {mensagens.map((msg, idx) =>
-            msg.role === 'ia' ? (
-              <IaBubble key={idx} text={msg.text} animate={msg.animate} />
-            ) : (
-              <UserBubble key={idx} text={msg.text} />
-            ),
+        <div className="oneia-chat-body evidencias-corpo">
+          {carregando && (
+            <div className="evidencias-carregando" role="status">
+              Pesquisando na base de evidências…
+            </div>
           )}
 
-          {carregando && <IaTypingIndicator />}
-          <div ref={bottomRef} />
+          {!carregando && erro && (
+            <div className="evidencias-mensagem erro" role="alert">
+              {erro}
+            </div>
+          )}
+
+          {!carregando && resultado && (
+            <>
+              <div className={`evidencias-mensagem ${tipoMensagem || 'ok'}`}>
+                {resultado.mensagem}
+                {resultado.termosUsados && (
+                  <span className="evidencias-termos">
+                    {' '}
+                    Termos usados: {resultado.termosUsados}
+                  </span>
+                )}
+              </div>
+
+              {resultado.resumoIA && (
+                <section>
+                  <h4>Resumo</h4>
+                  <p className="evidencias-resumo-ia">{resultado.resumoIA}</p>
+                </section>
+              )}
+
+              {resultado.estudos?.length > 0 && (
+                <section>
+                  <h4>Estudos ({resultado.estudos.length})</h4>
+                  <ul className="evidencias-lista">
+                    {resultado.estudos.map((e) => (
+                      <EstudoCard
+                        key={e.link}
+                        estudo={e}
+                        onSalvar={alunoId ? salvar : null}
+                        salvo={!!salvos[e.link]}
+                        salvando={salvando === e.link}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {resultado.sugestoesExercicios?.length > 0 && (
+                <section>
+                  <h4>Sugestões de exercícios</h4>
+                  <ul className="evidencias-lista">
+                    {resultado.sugestoesExercicios.map((s, i) => (
+                      <SugestaoCard key={`${s.nome}-${i}`} sugestao={s} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {resultado.aviso && <p className="evidencias-aviso">{resultado.aviso}</p>}
+            </>
+          )}
         </div>
 
-        {/* Footer / Input */}
         <div className="oneia-chat-footer">
-          {respostasUsuario >= MAX_RESPOSTAS ? (
+          {refinamentos >= MAX_REFINAMENTOS ? (
             <div className="oneia-limit-msg">
-              Limite de {MAX_RESPOSTAS} perguntas atingido para esta consulta.
+              Limite de {MAX_REFINAMENTOS} refinamentos atingido para esta consulta.
             </div>
           ) : (
-            <>
-              <div className="oneia-input-wrapper">
-                <textarea
-                  ref={inputRef}
-                  className="oneia-input"
-                  placeholder="Tire uma dúvida ou peça mais detalhes…"
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  disabled={!podeResponder}
-                  rows={1}
-                />
-                <button
-                  className="oneia-send-btn"
-                  onClick={handleEnviar}
-                  disabled={!inputValue.trim() || !podeResponder}
-                  title="Enviar"
-                >
-                  <FiSend size={16} />
-                </button>
-              </div>
-              <span className="oneia-counter">
-                {restantes} pergunta{restantes !== 1 ? 's' : ''} restante
-                {restantes !== 1 ? 's' : ''}
-              </span>
-            </>
+            <div className="oneia-input-wrapper">
+              <textarea
+                className="oneia-input"
+                placeholder="Refine a pesquisa (ex.: foco em fortalecimento do core)"
+                value={complemento}
+                onChange={(e) => setComplemento(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    refinar();
+                  }
+                }}
+                disabled={carregando}
+                rows={1}
+              />
+              <button
+                className="oneia-send-btn"
+                onClick={refinar}
+                disabled={!complemento.trim() || carregando}
+                title="Pesquisar de novo"
+              >
+                <FiSearch size={16} />
+              </button>
+            </div>
           )}
         </div>
       </div>
